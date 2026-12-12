@@ -50,6 +50,8 @@ end
 local function getSimpleUIRegistry()
     local ok, r = pcall(require, "modules/moduleregistry")
     if ok and r then return r end
+    ok, r = pcall(require, "modules/sui_moduleregistry")
+    if ok and r then return r end
     ok, r = pcall(require, "desktop_modules/moduleregistry")
     if ok and r then return r end
     return nil
@@ -307,7 +309,7 @@ function SimpleUIPlus:_setupCompatAliases()
     local function aliasMod(short_name, preferred_folder)
         local candidates = {}
         if preferred_folder then table.insert(candidates, preferred_folder .. "/" .. short_name) end
-        for _, f in ipairs({"engines", "features", "screens", "infra", "modules"}) do
+        for _, f in ipairs({"engines", "features", "screens", "infra", "modules", "infra/stats", "screens/stats", "screens/insights", "features/dialogs"}) do
             if f ~= preferred_folder then table.insert(candidates, f .. "/" .. short_name) end
         end
         table.insert(candidates, short_name)
@@ -339,9 +341,31 @@ function SimpleUIPlus:_setupCompatAliases()
     aliasMod("sui_config", "infra")
     local SUIStyle = aliasMod("sui_style", "features")
     aliasMod("sui_i18n", "infra")
-    local SH = aliasMod("module_books_shared", "modules")
+    -- SimpleUI 3.20 renamed modules/module_books_shared -> modules/sui_module_books_shared
+    local SH = aliasMod("sui_module_books_shared", "modules")
+        or aliasMod("module_books_shared", "modules")
+    if SH then
+        for _, p in ipairs({
+            "modules/sui_module_books_shared", "sui_module_books_shared",
+            "modules/module_books_shared", "desktop_modules/module_books_shared", "module_books_shared",
+        }) do
+            package.loaded[p] = SH
+        end
+    end
+    local TBR = aliasMod("sui_module_tbr", "modules")
+        or aliasMod("module_tbr", "modules")
+    if TBR then
+        for _, p in ipairs({
+            "modules/sui_module_tbr", "sui_module_tbr",
+            "modules/module_tbr", "desktop_modules/module_tbr", "module_tbr",
+        }) do
+            package.loaded[p] = TBR
+        end
+    end
+    aliasMod("sui_stats_ledger", "infra/stats")
     aliasMod("sui_aa_paint", "infra")
     aliasMod("sui_window", "engines")
+    aliasMod("sui_stats_launcher", "screens")
     aliasMod("sui_stats_windows", "screens")
     aliasMod("sui_screen_engine", "engines")
     aliasMod("sui_action_sheet", "engines")
@@ -507,8 +531,11 @@ function SimpleUIPlus:_installSimpleUIHooks()
         logger.info("simpleui_plus: installed in-memory hooks for SimpleUI Registry")
     end
 
-    -- 3. Hook module_coverdeck in memory
-    local ok_cd, Coverdeck = pcall(require, "modules/module_coverdeck")
+    -- 3. Hook module_coverdeck in memory (SimpleUI 3.20: sui_module_coverdeck)
+    local ok_cd, Coverdeck = pcall(require, "modules/sui_module_coverdeck")
+    if not ok_cd or not Coverdeck then
+        ok_cd, Coverdeck = pcall(require, "modules/module_coverdeck")
+    end
     if not ok_cd or not Coverdeck then
         ok_cd, Coverdeck = pcall(require, "desktop_modules/module_coverdeck")
     end
@@ -650,8 +677,9 @@ function SimpleUIPlus:_prewarmBookModuleCaches()
         local db_conn = Config.openStatsDB()
         if not db_conn then return end
 
-        local ok_sh, SH = pcall(require, "desktop_modules/module_books_shared")
+        local ok_sh, SH = pcall(require, "modules/sui_module_books_shared")
         if not ok_sh or not SH then ok_sh, SH = pcall(require, "modules/module_books_shared") end
+        if not ok_sh or not SH then ok_sh, SH = pcall(require, "desktop_modules/module_books_shared") end
         if not ok_sh or not SH or type(SH.prefetchBooks) ~= "function" then
             pcall(function() db_conn:close() end)
             return

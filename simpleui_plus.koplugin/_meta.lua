@@ -16,6 +16,6 @@ return {
     name = "simpleui_plus",
     fullname = _("SimpleUI Plus"),
     description = _("Enhanced module suite and setup wizard for SimpleUI dashboard."),
-    version     = "3.0.1",
+    version     = "3.02",
     author      = "Yanllsama",
 }

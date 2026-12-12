@@ -2145,8 +2145,13 @@ function M.build(w, ctx)
     local source_fps = nil
 
     if source == "tbr" then
-        local ok, tbr = pcall(require, "desktop_modules/module_tbr")
-        if ok and tbr.getTBRList then
+        local tbr = getSUIModule("sui_module_tbr", "modules")
+            or getSUIModule("module_tbr", "modules")
+        if not tbr then
+            local ok, m = pcall(require, "desktop_modules/module_tbr")
+            if ok and m then tbr = m end
+        end
+        if tbr and tbr.getTBRList then
             source_fps = tbr.getTBRList()
         end
     end

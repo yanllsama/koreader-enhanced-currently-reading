@@ -9,7 +9,7 @@ local Math      = require("optmath")
 local function getSUIModule(short_name, folder)
     local candidates = {}
     if folder then table.insert(candidates, folder .. "/" .. short_name) end
-    for _, f in ipairs({"engines", "features", "screens", "infra", "modules", "features/dialogs"}) do
+    for _, f in ipairs({"engines", "features", "screens", "infra", "modules", "infra/stats", "screens/stats", "screens/insights", "features/dialogs"}) do
         if f ~= folder then table.insert(candidates, f .. "/" .. short_name) end
     end
     table.insert(candidates, short_name)
@@ -123,7 +123,8 @@ local function setLanguage(code, refresh_fn)
 end
 
 local function getSH()
-    local mod = getSUIModule("module_books_shared", "modules")
+    local mod = getSUIModule("sui_module_books_shared", "modules")
+        or getSUIModule("module_books_shared", "modules")
     if mod then return mod end
     local ok, m = pcall(require, "desktop_modules/module_books_shared")
     if ok and m then return m end

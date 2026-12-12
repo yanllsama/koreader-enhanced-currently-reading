@@ -160,7 +160,7 @@ end
 
 -- Matches SimpleUI Reading Insights (_riGetAllTimeStats / pagesInYear) via infra/sui_stats_ledger.
 local function queryLedgerYearAndAllTimePages(conn, cur_year)
-    local Ledger = C.getSUIModule and C.getSUIModule("sui_stats_ledger", "infra")
+    local Ledger = C.getSUIModule and (C.getSUIModule("sui_stats_ledger", "infra/stats") or C.getSUIModule("sui_stats_ledger", "infra"))
     if not (Ledger and type(Ledger.get) == "function") then
         return nil, nil
     end

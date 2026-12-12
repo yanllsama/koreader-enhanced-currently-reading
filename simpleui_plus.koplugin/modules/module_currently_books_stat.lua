@@ -31,10 +31,30 @@ if DataStorage and not DataStorage.getPatchesDir then
 end
 local Screen          = Device.screen
 
+local function isColorScreenActive()
+    if not Screen then return false end
+    if Screen.isColorScreen and not Screen:isColorScreen() then return false end
+    if Screen.isColorEnabled and not Screen:isColorEnabled() then return false end
+    return Blitbuffer.ColorRGB32 ~= nil
+end
+
+local function hexColor(hex, bw_fallback)
+    if not isColorScreenActive() then
+        return bw_fallback
+    end
+    local r, g, b = hex:match("^#?(%x%x)(%x%x)(%x%x)$")
+    if not r then return bw_fallback end
+    local c = Blitbuffer.ColorRGB32(tonumber(r, 16), tonumber(g, 16), tonumber(b, 16), 0xFF)
+    if Screen and Screen.night_mode then
+        return c:invert()
+    end
+    return c
+end
+
 local function getSUIModule(short_name, default_folder)
     local folders = {}
     if default_folder then table.insert(folders, default_folder) end
-    for _, f in ipairs({"engines", "features", "screens", "infra", "modules"}) do
+    for _, f in ipairs({"engines", "features", "screens", "infra", "modules", "infra/stats", "screens/stats", "screens/insights"}) do
         if f ~= default_folder then table.insert(folders, f) end
     end
 
@@ -383,11 +403,12 @@ local function _fetchBookStatsData(fp, md5)
     }
 end
 
-local function makeHBar(lbl, pct_str, val, pct, max_w, bar_h, face_l, face_r, clr_fg, clr_bg, lbl_w, pct_w_spc, val_w)
+local function makeHBar(lbl, pct_str, val, pct, max_w, bar_h, face_l, face_r, clr_fg, clr_bg, lbl_w, pct_w_spc, val_w, gap_w)
+    local gap = gap_w or 0
     local pct_w = math.floor(pct * max_w)
     local r = math.floor(bar_h / 2)
     local bar_bg_fc = FrameContainer:new{
-        bordersize = SUIStyle.BORDER_SZ or 1, margin = 0, padding = 0, radius = r, color = Blitbuffer.COLOR_BLACK, background = Blitbuffer.COLOR_WHITE,
+        bordersize = SUIStyle.BORDER_SZ or 1, margin = 0, padding = 0, radius = r, color = clr_fg or Blitbuffer.COLOR_BLACK, background = clr_bg or Blitbuffer.COLOR_WHITE,
         Widget:new{ dimen = Geom:new{ w = max_w - 2, h = bar_h - 2 } }
     }
     local bar_fg_fc = FrameContainer:new{
@@ -399,19 +420,26 @@ local function makeHBar(lbl, pct_str, val, pct, max_w, bar_h, face_l, face_r, cl
         bar_bg_fc,
         bar_fg_fc,
     }
+    local row_h = math.floor(math.max(face_l.size, face_r.size) * 1.5)
+    local lbl_max = math.max(10, lbl_w - Screen:scaleBySize(6))
+    local pct_max = math.max(10, pct_w_spc - Screen:scaleBySize(4))
+    local val_max = math.max(10, val_w - Screen:scaleBySize(6))
     local lbl_widget
     if type(lbl) == "table" then
         lbl_widget = lbl
     else
-        lbl_widget = TextWidget:new{ text = lbl, face = face_l, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "left" }
+        lbl_widget = TextWidget:new{ text = lbl, face = face_l, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "left", max_width = lbl_max }
     end
-    return HorizontalGroup:new{
+    local items = {
         align = "center",
-        LeftContainer:new{ dimen = Geom:new{ w = lbl_w, h = face_l.size * 1.5 }, lbl_widget },
-        CenterContainer:new{ dimen = Geom:new{ w = pct_w_spc, h = face_l.size * 1.5 }, TextWidget:new{ text = pct_str, face = face_l, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "center" } },
-        CenterContainer:new{ dimen = Geom:new{ w = max_w, h = face_r.size * 1.5 }, [1] = bar },
-        RightContainer:new{ dimen = Geom:new{ w = val_w, h = face_r.size * 1.5 }, TextWidget:new{ text = val, face = face_r, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "right" } },
+        LeftContainer:new{ dimen = Geom:new{ w = lbl_w, h = row_h }, lbl_widget },
+        CenterContainer:new{ dimen = Geom:new{ w = pct_w_spc, h = row_h }, TextWidget:new{ text = pct_str, face = face_l, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "center", max_width = pct_max } },
     }
+    if gap > 0 then table.insert(items, HorizontalSpan:new{ width = gap }) end
+    table.insert(items, CenterContainer:new{ dimen = Geom:new{ w = max_w, h = row_h }, [1] = bar })
+    if gap > 0 then table.insert(items, HorizontalSpan:new{ width = gap }) end
+    table.insert(items, RightContainer:new{ dimen = Geom:new{ w = val_w, h = row_h }, TextWidget:new{ text = val, face = face_r, fgcolor = Blitbuffer.COLOR_BLACK, alignment = "right", max_width = val_max } })
+    return HorizontalGroup:new(items)
 end
 
 function CBS.showBookStatsWindow(fp, md5, ui_context)
@@ -456,9 +484,10 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
     local function buildStatsScreen(ctx)
         local inner_w = ctx.inner_w
         
-        local CLR_BORDER = Blitbuffer.gray(0.72)
+        local is_color   = isColorScreenActive()
+        local CLR_BORDER = is_color and hexColor("#94A3B8", Blitbuffer.gray(0.72)) or Blitbuffer.gray(0.72)
         local CLR_BLACK  = Blitbuffer.COLOR_BLACK
-        local CLR_GRAY   = Blitbuffer.gray(0.50)
+        local CLR_GRAY   = is_color and hexColor("#475569", Blitbuffer.gray(0.50)) or Blitbuffer.gray(0.50)
         local PAD_H      = Size.padding.large
         local ROW_H      = Screen:scaleBySize(42)
         local ICON_FS    = SUIStyle.FS_BODY
@@ -481,26 +510,31 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
         local cell_v_pad = Screen:scaleBySize(6)
         local cell_h = cell_v_pad * 2 + val_h + Screen:scaleBySize(2) + lbl_h
 
-        local function makeTopCell(value, label, w)
+        local function makeTopCell(value, label, w, cell_bg, cell_border, val_clr, lbl_clr)
+            local cell_max_w = math.max(10, w - Screen:scaleBySize(12))
             local vg = VerticalGroup:new{
                 align = "center",
-                TextWidget:new{ text = tostring(value), face = face_val, bold = true, fgcolor = CLR_BLACK, alignment = "center" },
+                TextWidget:new{ text = tostring(value), face = face_val, bold = true, fgcolor = val_clr or CLR_BLACK, alignment = "center", max_width = cell_max_w },
                 VerticalSpan:new{ width = Screen:scaleBySize(2) },
-                TextWidget:new{ text = label, face = face_lbl, fgcolor = CLR_GRAY, alignment = "center" },
+                TextWidget:new{ text = label, face = face_lbl, fgcolor = lbl_clr or CLR_GRAY, alignment = "center", max_width = cell_max_w },
             }
             return FrameContainer:new{
-                bordersize = SUIStyle.BORDER_SZ, color = CLR_BORDER,
+                bordersize = SUIStyle.BORDER_SZ, color = cell_border or CLR_BORDER,
+                background = cell_bg,
                 radius = Screen:scaleBySize(12), padding = 0, margin = 0,
                 CenterContainer:new{ dimen = Geom:new{ w = w - 2*SUIStyle.BORDER_SZ, h = cell_h }, [1] = vg },
             }
         end
 
         local metrics_row = HorizontalGroup:new{
-            makeTopCell(_fmtDuration(d.total_time_book), _("Total"),   col_w),
+            makeTopCell(_fmtDuration(d.total_time_book), _("Total"), col_w,
+                hexColor("#C8E1F5", nil), hexColor("#2E6DA4", CLR_BORDER), hexColor("#0F3554", CLR_BLACK), hexColor("#24537A", CLR_GRAY)),
             HorizontalSpan:new{ width = card_gap },
-            makeTopCell(tostring(d.total_days),           _("Days"),    col_w),
+            makeTopCell(tostring(d.total_days), _("Days"), col_w,
+                hexColor("#C2EBE1", nil), hexColor("#2A7B6F", CLR_BORDER), hexColor("#0E423B", CLR_BLACK), hexColor("#1F5E55", CLR_GRAY)),
             HorizontalSpan:new{ width = card_gap },
-            makeTopCell(pages_read_str,                   _("Pages"),   col_w),
+            makeTopCell(pages_read_str, _("Pages"), col_w,
+                hexColor("#D8D3F5", nil), hexColor("#524EA3", CLR_BORDER), hexColor("#201D5E", CLR_BLACK), hexColor("#3B387A", CLR_GRAY)),
         }
 
         local nav_group
@@ -597,10 +631,18 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
         -- TOD Card
         local tod = d.tod
         local total_tod = math.max(1, tod.total)
-        local CLR_MORN = Blitbuffer.COLOR_YELLOW or Blitbuffer.gray(0.2)
-        local CLR_AFT  = Blitbuffer.COLOR_ORANGE or Blitbuffer.gray(0.4)
-        local CLR_EVE  = Blitbuffer.COLOR_BLUE or Blitbuffer.gray(0.6)
-        local CLR_NGHT = Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.gray(0.8)
+        local CLR_MORN = hexColor("#E07A00", Blitbuffer.COLOR_BLACK)
+        local CLR_AFT  = hexColor("#D13B1E", Blitbuffer.COLOR_BLACK)
+        local CLR_EVE  = hexColor("#1D5FA7", Blitbuffer.COLOR_BLACK)
+        local CLR_NGHT = hexColor("#5B3896", Blitbuffer.COLOR_BLACK)
+        local CLR_TOD_TRACK = hexColor("#DCE4EE", Blitbuffer.COLOR_WHITE)
+
+        local function measureTextW(txt, face)
+            local tw = TextWidget:new{ text = tostring(txt or ""), face = face }
+            local w = tw:getSize().w
+            tw:free()
+            return w
+        end
 
         local tod_items = {
             { _("Morning"),   tod.morning,   CLR_MORN },
@@ -608,24 +650,36 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
             { _("Evening"),   tod.evening,   CLR_EVE  },
             { _("Night"),     tod.night,     CLR_NGHT },
         }
-        local lbl_w_tod = Screen:scaleBySize(60) -- Reduced slightly since no icon
-        local pct_w_spc = Screen:scaleBySize(45)
-        local val_w_tod = Screen:scaleBySize(80)
-        local bar_w_tod = (inner_w - 2 * PAD_H) - lbl_w_tod - pct_w_spc - val_w_tod
+        local tod_pad     = Screen:scaleBySize(8)
+        local tod_gap     = Screen:scaleBySize(6)
+        local tod_inner_w = inner_w - 2 * (tod_pad + (SUIStyle.BORDER_SZ or 1))
+        local max_lbl_w   = 0
+        local max_pct_w   = measureTextW("%100", face_lbl)
+        local max_val_w   = 0
+        for _idx, item in ipairs(tod_items) do
+            local lw = measureTextW(item[1], face_lbl)
+            if lw > max_lbl_w then max_lbl_w = lw end
+            local vw = measureTextW(_fmtDuration(item[2]), face_lbl)
+            if vw > max_val_w then max_val_w = vw end
+        end
+        local lbl_w_tod = math.min(math.max(Screen:scaleBySize(56), max_lbl_w + Screen:scaleBySize(8)), math.floor(tod_inner_w * 0.36))
+        local pct_w_spc = math.max(Screen:scaleBySize(40), max_pct_w + Screen:scaleBySize(6))
+        local val_w_tod = math.min(math.max(Screen:scaleBySize(68), max_val_w + Screen:scaleBySize(8)), math.floor(tod_inner_w * 0.28))
+        local bar_w_tod = math.max(Screen:scaleBySize(36), tod_inner_w - lbl_w_tod - pct_w_spc - val_w_tod - tod_gap * 2)
         local bar_h_tod = Screen:scaleBySize(8)
         local tod_vg = VerticalGroup:new{ align = "left" }
         table.insert(tod_vg, VerticalSpan:new{ height = Size.padding.default })
         for _idx, item in ipairs(tod_items) do
             local pct_t = item[2] / total_tod
             local pct_str = string.format("%%%d", math.floor(pct_t * 100))
-            table.insert(tod_vg, makeHBar(item[1], pct_str, _fmtDuration(item[2]), pct_t, bar_w_tod, bar_h_tod, face_lbl, face_lbl, Blitbuffer.COLOR_BLACK, Blitbuffer.gray(0.85), lbl_w_tod, pct_w_spc, val_w_tod))
+            table.insert(tod_vg, makeHBar(item[1], pct_str, _fmtDuration(item[2]), pct_t, bar_w_tod, bar_h_tod, face_lbl, face_lbl, item[3], CLR_TOD_TRACK, lbl_w_tod, pct_w_spc, val_w_tod, tod_gap))
             table.insert(tod_vg, VerticalSpan:new{ height = Size.padding.small })
         end
 
         local tod_card = FrameContainer:new{
-            bordersize = SUIStyle.BORDER_SZ, color = CLR_BORDER, radius = Screen:scaleBySize(12), padding = Screen:scaleBySize(8),
+            bordersize = SUIStyle.BORDER_SZ, color = CLR_BORDER, radius = Screen:scaleBySize(12), padding = tod_pad,
             VerticalGroup:new{ align = "center",
-                TextWidget:new{ text = _("Reading Time Distribution"), face = face_author, bold = true, fgcolor = CLR_BLACK },
+                TextWidget:new{ text = _("Reading Time Distribution"), face = face_author, bold = true, fgcolor = CLR_BLACK, max_width = tod_inner_w },
                 tod_vg
             }
         }
@@ -635,16 +689,19 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
         local lbl_face   = Font:getFace(SUIStyle.FACE_REGULAR, SUIStyle.FS_BODY)
         local val_face   = Font:getFace(SUIStyle.FACE_REGULAR, SUIStyle.FS_BODY)
         local ICON_W     = Screen:scaleBySize(36)
+        local ROW_GAP    = Screen:scaleBySize(8)
         local row_inner  = inner_w - 2 * PAD_H
 
         local function makeIconRow(icon_glyph, label, value_str, on_tap)
-            local val_w = Screen:scaleBySize(160)
-            local lbl_w = row_inner - ICON_W - val_w
+            local measured_vw = measureTextW(tostring(value_str), val_face)
+            local val_w = math.min(math.max(Screen:scaleBySize(64), measured_vw + Screen:scaleBySize(12)), math.floor(row_inner * 0.42))
+            local lbl_w = math.max(Screen:scaleBySize(60), row_inner - ICON_W - val_w - ROW_GAP)
             local row_ui = FrameContainer:new{
                 bordersize = 0, padding = 0, padding_left = PAD_H, padding_right = PAD_H, dimen = Geom:new{ w = inner_w, h = ROW_H },
                 HorizontalGroup:new{ align = "center",
                     CenterContainer:new{ dimen = Geom:new{ w = ICON_W, h = ROW_H }, TextWidget:new{ text = icon_glyph, face = icon_face, fgcolor = CLR_BLACK } },
                     LeftContainer:new{ dimen = Geom:new{ w = lbl_w, h = ROW_H }, TextWidget:new{ text = label, face = lbl_face, fgcolor = CLR_BLACK, max_width = lbl_w } },
+                    HorizontalSpan:new{ width = ROW_GAP },
                     RightContainer:new{ dimen = Geom:new{ w = val_w, h = ROW_H }, TextWidget:new{ text = tostring(value_str), face = val_face, bold = true, fgcolor = CLR_BLACK, max_width = val_w } },
                 }
             }
@@ -742,16 +799,23 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
                 UIManager:nextTick(function()
                     _ensureStyleThemeSafe()
                     if my_win then my_win:close() end
-                    local SUIStats = getSUIModule("sui_stats_windows", "screens")
-                    if SUIStats and SUIStats.showFinishedBooksDialog then
-                        SUIStats.showFinishedBooksDialog()
+                    local Launcher = getSUIModule("sui_stats_launcher", "screens")
+                    if Launcher and type(Launcher.open) == "function" then
+                        Launcher.open("finished_books")
+                    else
+                        local SUIStats = getSUIModule("sui_stats_windows", "screens")
+                        if SUIStats and SUIStats.showFinishedBooksDialog then
+                            SUIStats.showFinishedBooksDialog()
+                        end
                     end
                 end)
             end,
             width = btn_w1,
-            bordersize = 0, margin = 0, padding = Screen:scaleBySize(10),
+            bordersize = is_color and (SUIStyle.BORDER_SZ or 1) or 0,
+            margin = 0, padding = Screen:scaleBySize(10),
             radius = Screen:scaleBySize(12),
-            background = Blitbuffer.gray(0.1),
+            background = is_color and hexColor("#C6E6D2", Blitbuffer.gray(0.1)) or Blitbuffer.gray(0.1),
+            text_font_face = SUIStyle.FACE_REGULAR,
         }
 
         local all_stats_btn = Button:new{
@@ -761,16 +825,23 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
                 UIManager:nextTick(function()
                     _ensureStyleThemeSafe()
                     if my_win then my_win:close() end
-                    local SUIStats = getSUIModule("sui_stats_windows", "screens")
-                    if SUIStats and SUIStats.showReadingInsightsWindow then
-                        SUIStats.showReadingInsightsWindow()
+                    local Launcher = getSUIModule("sui_stats_launcher", "screens")
+                    if Launcher and type(Launcher.open) == "function" then
+                        Launcher.open("insights")
+                    else
+                        local SUIStats = getSUIModule("sui_stats_windows", "screens")
+                        if SUIStats and SUIStats.showReadingInsightsWindow then
+                            SUIStats.showReadingInsightsWindow()
+                        end
                     end
                 end)
             end,
             width = btn_w2,
-            bordersize = 0, margin = 0, padding = Screen:scaleBySize(10),
+            bordersize = is_color and (SUIStyle.BORDER_SZ or 1) or 0,
+            margin = 0, padding = Screen:scaleBySize(10),
             radius = Screen:scaleBySize(12),
-            background = Blitbuffer.gray(0.1),
+            background = is_color and hexColor("#D9CEF2", Blitbuffer.gray(0.1)) or Blitbuffer.gray(0.1),
+            text_font_face = SUIStyle.FACE_REGULAR,
         }
 
         local buttons_row = HorizontalGroup:new{
@@ -800,13 +871,18 @@ function CBS.showBookStatsWindow(fp, md5, ui_context)
         local date_third = math.floor(date_inner / 3)
         local date_row_h = Screen:scaleBySize(24)
 
+        local date_clr   = is_color and hexColor("#2B2111", CLR_BLACK) or CLR_BLACK
+        local date_arrow = is_color and hexColor("#7A571E", CLR_BLACK) or CLR_BLACK
         local date_card = FrameContainer:new{
-            bordersize = 0, radius = Screen:scaleBySize(12), background = Blitbuffer.gray(0.08),
+            bordersize = is_color and (SUIStyle.BORDER_SZ or 1) or 0,
+            color = is_color and hexColor("#9E8858", CLR_BORDER) or nil,
+            radius = Screen:scaleBySize(12),
+            background = is_color and hexColor("#E8DEC3", Blitbuffer.gray(0.08)) or Blitbuffer.gray(0.08),
             padding_top = Screen:scaleBySize(8), padding_bottom = Screen:scaleBySize(8), padding_left = PAD_H, padding_right = PAD_H,
             HorizontalGroup:new{ align = "center",
-                CenterContainer:new{ dimen = Geom:new{ w = date_third, h = date_row_h }, TextWidget:new{ text = _fmtDate(d.first_open), face = face_date, fgcolor = CLR_BLACK } },
-                CenterContainer:new{ dimen = Geom:new{ w = date_inner - 2 * date_third, h = date_row_h }, TextWidget:new{ text = SUIStyle.icon("arrow_right"), face = face_arrow, fgcolor = CLR_BLACK } },
-                CenterContainer:new{ dimen = Geom:new{ w = date_third, h = date_row_h }, TextWidget:new{ text = d.last_open and _fmtDate(d.last_open) or "-", face = face_date, fgcolor = CLR_BLACK } },
+                CenterContainer:new{ dimen = Geom:new{ w = date_third, h = date_row_h }, TextWidget:new{ text = _fmtDate(d.first_open), face = face_date, fgcolor = date_clr, max_width = date_third - Screen:scaleBySize(4) } },
+                CenterContainer:new{ dimen = Geom:new{ w = date_inner - 2 * date_third, h = date_row_h }, TextWidget:new{ text = SUIStyle.icon("arrow_right"), face = face_arrow, fgcolor = date_arrow } },
+                CenterContainer:new{ dimen = Geom:new{ w = date_third, h = date_row_h }, TextWidget:new{ text = d.last_open and _fmtDate(d.last_open) or "-", face = face_date, fgcolor = date_clr, max_width = date_third - Screen:scaleBySize(4) } },
             }
         }
 

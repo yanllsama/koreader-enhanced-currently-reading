@@ -93,7 +93,7 @@ msgid "Added to Quick Switch."
 msgstr "Hızlı değiştirmeye eklendi."
 
 msgid "Afternoon"
-msgstr "Öğleden sonra"
+msgstr "Öğle"
 
 msgid "All"
 msgstr "Tümü"
